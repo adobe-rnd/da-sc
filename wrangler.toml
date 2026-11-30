@@ -4,10 +4,9 @@ compatibility_date = "2025-07-10"
 compatibility_flags = ["global_fetch_strictly_public"]
 workers_dev = true
 
-# Persist logs so they can be searched in the Cloudflare dashboard (Workers Logs).
+# Workers Logs are turned off; real-time logs (wrangler tail) are still available.
 [observability]
-enabled = true
-head_sampling_rate = 1
+enabled = false
 
 [vars]
 VERSION = "@@VERSION@@-dev"
