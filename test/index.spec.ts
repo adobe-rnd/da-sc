@@ -667,7 +667,8 @@ describe('da-sc worker', () => {
       [301, '.json', '/final#section', 'https://worker.example/live/org/site/final.json?campaign=spring#section'],
       [301, '.json', 'https://external.example/final', 'https://external.example/final'],
       [302, '.json', 'next?from=eds', 'https://worker.example/live/org/site/next.json?from=eds'],
-      [307, '.json', 'https://main--site--org.aem.live/', 'https://worker.example/live/org/site/.json'],
+      [307, '.json', 'https://main--site--org.aem.live/', 'https://worker.example/live/org/site/'],
+      [302, '.json', '/blog/?from=eds', 'https://worker.example/live/org/site/blog/?from=eds'],
       [308, '.json', 'https://external.example/final?from=eds', 'https://external.example/final?from=eds'],
       [302, '', '//external.example/final', '//external.example/final'],
     ])('maps %s Location without following or converting it', async (status, suffix, location, expected) => {

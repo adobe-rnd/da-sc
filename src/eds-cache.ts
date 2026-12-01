@@ -148,5 +148,7 @@ export function mapEdsLocation(
     tier, org, site, suffix,
   } = route;
   const search = destination.search || (status === 301 ? requestUrl.search : '');
-  return `${requestUrl.origin}/${tier}/${org}/${site}${destination.pathname}${suffix}${search}${destination.hash}`;
+  const { pathname } = destination;
+  const pathSuffix = pathname.endsWith('/') ? '' : suffix;
+  return `${requestUrl.origin}/${tier}/${org}/${site}${pathname}${pathSuffix}${search}${destination.hash}`;
 }
