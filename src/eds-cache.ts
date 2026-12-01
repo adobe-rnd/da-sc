@@ -150,5 +150,5 @@ export function mapEdsLocation(
   const search = destination.search || (status === 301 ? requestUrl.search : '');
   const { pathname } = destination;
   const pathSuffix = pathname.endsWith('/') ? '' : suffix;
-  return `${requestUrl.origin}/${tier}/${org}/${site}${pathname}${pathSuffix}${search}${destination.hash}`;
+  return `/${tier}/${org}/${site}${pathname}${pathSuffix}${search}${destination.hash}`;
 }

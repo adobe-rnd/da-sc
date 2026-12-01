@@ -694,12 +694,12 @@ describe('da-sc worker', () => {
     });
 
     it.each([
-      [301, '', '/final?from=eds#section', 'https://worker.example/live/org/site/final?from=eds#section'],
-      [301, '.json', '/final#section', 'https://worker.example/live/org/site/final.json?campaign=spring#section'],
+      [301, '', '/final?from=eds#section', '/live/org/site/final?from=eds#section'],
+      [301, '.json', '/final#section', '/live/org/site/final.json?campaign=spring#section'],
       [301, '.json', 'https://external.example/final', 'https://external.example/final'],
-      [302, '.json', 'next?from=eds', 'https://worker.example/live/org/site/next.json?from=eds'],
-      [307, '.json', 'https://main--site--org.aem.live/', 'https://worker.example/live/org/site/'],
-      [302, '.json', '/blog/?from=eds', 'https://worker.example/live/org/site/blog/?from=eds'],
+      [302, '.json', 'next?from=eds', '/live/org/site/next.json?from=eds'],
+      [307, '.json', 'https://main--site--org.aem.live/', '/live/org/site/'],
+      [302, '.json', '/blog/?from=eds', '/live/org/site/blog/?from=eds'],
       [308, '.json', 'https://external.example/final?from=eds', 'https://external.example/final?from=eds'],
       [302, '', '//external.example/final', '//external.example/final'],
     ])('maps %s Location without following or converting it', async (status, suffix, location, expected) => {
