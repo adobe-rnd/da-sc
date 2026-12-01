@@ -1,3 +1,10 @@
+## [1.4.2](https://github.com/adobe-rnd/da-sc/compare/v1.4.1...v1.4.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* disable Workers Logs ([#32](https://github.com/adobe-rnd/da-sc/issues/32)) ([7980a6b](https://github.com/adobe-rnd/da-sc/commit/7980a6b5378f7299fe2fc7817c8085f3361ed068))
+
 ## [1.4.1](https://github.com/adobe-rnd/da-sc/compare/v1.4.0...v1.4.1) (2026-11-24)
 
 
