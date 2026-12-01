@@ -21,6 +21,13 @@ The conversion is handled by `@adobe/da-sc-sdk` (`convertHtmlToJson`), while thi
 - `npm run build` - build worker assets
 - `npm run test` - run tests
 
+## EDS caching rollout
+
+- `ENABLE_EDS_AUTH_CACHE_AND_PUSH_INVALIDATION=true` enables the new EDS delivery behavior on recognized content routes: CDN headers, push-invalidation forwarding when requested, token caching according to EDS policy, JSON ETags, and redirect mapping. `false` or unset restores the previous behavior, including legacy path parsing and redirect following. Token requests revert to `private, no-store`.
+- `EDS_PUSH_INVALIDATION_CDN_TTL_SECONDS` optionally caps the CDN TTL when push invalidation is requested and the rollout flag is enabled. For example, `900` caps the two-day TTL at 15 minutes. A shorter EDS TTL stays shorter, and `0` reduces the CDN directive to zero. Leave the variable unset to use EDS's TTL; invalid values are ignored. Browser cache directives and requests without push invalidation are unaffected.
+
+Set these variables for the target Worker environment. If you change them in the dashboard, also update the deployment configuration if the values should survive the next Wrangler deployment. Changing either variable affects future responses; it does not purge responses already stored by a downstream CDN.
+
 ## Dedicated Worker for the CDN smoke test
 
 This is a temporary setup for testing the caching changes on this branch. Remove it before merging into `main` (see the checklist below).

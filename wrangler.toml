@@ -13,10 +13,12 @@ head_sampling_rate = 1
 VERSION = "@@VERSION@@-dev"
 ENVIRONMENT = "dev"
 
-# Worker-wide opt-in for token caching and forwarding X-Push-Invalidation.
+# Worker-wide opt-in for EDS caching behavior. False restores legacy delivery.
 # Before enabling it, verify login before shared-cache lookup. CDNs should
 # request the longer TTL only after verifying tag purges for cached 200s and 404s.
 ENABLE_EDS_AUTH_CACHE_AND_PUSH_INVALIDATION = false
+# Optional: cap the push-enabled CDN TTL in seconds in each target environment.
+# EDS_PUSH_INVALIDATION_CDN_TTL_SECONDS = 900
 
 # CI environment
 [env.ci]

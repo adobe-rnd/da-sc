@@ -29,7 +29,7 @@ function getAuthorizationToken(request: Request): string | undefined {
 }
 
 /**
- * Legacy Cache-Control outside the EDS caching routes. EDS's value is forwarded only
+ * Legacy Cache-Control when EDS caching is disabled or out of scope. EDS's value is forwarded only
  * for `200` and `404`; token requests are never cacheable by shared caches.
  */
 function getLegacyCacheControl(edsResp: Response, tokenAuth: string | undefined): string {
@@ -67,12 +67,15 @@ export default {
     };
     const tokenAuth = getAuthorizationToken(request);
     const ownErrorCacheControl = tokenAuth ? PRIVATE_NO_STORE : NO_STORE;
+    const enabled = env.ENABLE_EDS_AUTH_CACHE_AND_PUSH_INVALIDATION;
+    // Wrangler vars can be booleans; dashboard text vars can be strings.
+    const useEdsCaching = enabled === true || enabled === 'true';
     try {
       const requestUrl = new URL(request.url);
       if (requestUrl.pathname === '/favicon.ico') {
         return new Response('', { status: 404 });
       }
-      if (getContentRoute(requestUrl.pathname)) {
+      if (useEdsCaching && getContentRoute(requestUrl.pathname)) {
         corsHeaders['Access-Control-Allow-Headers'] += ', If-None-Match';
       }
 
@@ -93,7 +96,7 @@ export default {
           },
         });
       }
-      const ctx = getCtx(request.url);
+      const ctx = getCtx(request.url, useEdsCaching);
       const edsContentUrl = `${ctx.edsDomainUrl}/${ctx.contentPath}`;
       const { contentRoute } = ctx;
       const edsCache = contentRoute && getEdsCacheRequest(request.headers, tokenAuth, env);

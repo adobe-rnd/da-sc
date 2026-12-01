@@ -21,11 +21,12 @@ vi.mock('@adobe/da-sc-sdk', () => ({
 }));
 
 const MOCK_EDS_HTML = '<main>stub</main>';
+const EDS_CACHING_ENABLED = { ENABLE_EDS_AUTH_CACHE_AND_PUSH_INVALIDATION: true };
 
 async function runRequest(
   url: string,
   init?: RequestInit,
-  env?: Parameters<typeof worker.fetch>[1],
+  env: Parameters<typeof worker.fetch>[1] = EDS_CACHING_ENABLED,
 ): Promise<Response> {
   const request = new Request(url, init);
   return worker.fetch(request, env);
@@ -177,7 +178,7 @@ describe('da-sc worker', () => {
     }));
     const response = await runRequest('http://example.com/live/org/site/page', {
       headers: { Authorization: 'token x' },
-    });
+    }, {});
     expect(response.status).toBe(200);
     expect(response.headers.get('Cache-Control')).toBe('private, no-store');
   });
@@ -216,7 +217,7 @@ describe('da-sc worker', () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('', { status: 401 }));
     const response = await runRequest('http://example.com/preview/org/site/page', {
       headers: { Authorization: 'token x' },
-    });
+    }, {});
     expect(response.status).toBe(401);
     expect(response.headers.get('Content-Type')).toContain('application/json');
     expect(response.headers.get('Cache-Control')).toBe('private, no-store');
@@ -286,7 +287,7 @@ describe('da-sc worker', () => {
     );
     const response = await runRequest('http://example.com/preview/org/site/missing', {
       headers: { Authorization: 'token x' },
-    });
+    }, {});
     expect(response.status).toBe(404);
     expect(response.headers.get('Cache-Control')).toBe('private, no-store');
   });
@@ -312,6 +313,40 @@ describe('da-sc worker', () => {
         headers: { Authorization: 'token secret-value' },
       }),
     );
+  });
+
+  it.each([undefined, false, 'false'])('restores main-branch delivery with switch %s', async (flag) => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(MOCK_EDS_HTML, {
+      headers: {
+        'Cache-Control': 'max-age=7200, s-maxage=300',
+        'CDN-Cache-Control': 'max-age=172800',
+        'Cache-Tag': 'page',
+        Vary: 'X-Forwarded-Host',
+      },
+    }));
+    const url = 'https://worker.example/live/org/site/blog.json/post.json';
+    const env = {
+      ENABLE_EDS_AUTH_CACHE_AND_PUSH_INVALIDATION: flag,
+      EDS_PUSH_INVALIDATION_CDN_TTL_SECONDS: 60,
+    };
+    const response = await runRequest(url, {
+      headers: {
+        'X-BYO-CDN-Type': 'cloudflare',
+        'X-Forwarded-Host': 'cdn.example.com',
+        'X-Push-Invalidation': 'enabled',
+        'If-None-Match': '*',
+      },
+    }, env);
+    expect(fetchSpy).toHaveBeenCalledWith('https://main--site--org.aem.live/blog/post.json', {
+      cf: { scrapeShield: false },
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Cache-Control')).toBe('max-age=7200, s-maxage=300');
+    ['CDN-Cache-Control', 'Cache-Tag', 'ETag', 'Vary'].forEach((header) => {
+      expect(response.headers.has(header)).toBe(false);
+    });
+    const preflight = await runRequest(url, { method: 'OPTIONS' }, env);
+    expect(preflight.headers.get('Access-Control-Allow-Headers')).toBe('Content-Type, Authorization');
   });
 
   describe('EDS-aligned caching', () => {
@@ -353,7 +388,9 @@ describe('da-sc worker', () => {
       expect(fetchSpy).toHaveBeenCalledWith('https://main--site--org.aem.live/page', {
         cf: { scrapeShield: false },
         redirect: 'manual',
-        headers: { 'X-Forwarded-Host': 'cdn.example.com', 'X-BYO-CDN-Type': 'fastly' },
+        headers: {
+          'X-Forwarded-Host': 'cdn.example.com', 'X-BYO-CDN-Type': 'fastly', 'X-Push-Invalidation': 'enabled',
+        },
       });
       expect(response.status).toBe(200);
       Object.entries(fastlyHeaders).forEach(([header, value]) => {
@@ -474,6 +511,45 @@ describe('da-sc worker', () => {
       expect(fetchSpy.mock.lastCall?.[1]?.headers).toHaveProperty('X-Push-Invalidation', 'enabled');
     });
 
+    it.each([
+      ['akamai', 'Edge-Control', 'cache-maxage=172800s', 'cache-maxage=900s'],
+      ['fastly', 'Surrogate-Control', 'max-age=172800', 'max-age=900'],
+      ['cloudflare', 'CDN-Cache-Control', 'max-age=172800', 'max-age=900'],
+      ['cloudfront', 'Cache-Control', 'max-age=7200, s-maxage=172800', 'max-age=7200, s-maxage=900'],
+    ])('caps the push-enabled %s CDN TTL on 200 and 404 responses', async (cdn, header, original, capped) => {
+      const env = { ...EDS_CACHING_ENABLED, EDS_PUSH_INVALIDATION_CDN_TTL_SECONDS: '900' };
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => new Response(MOCK_EDS_HTML, {
+        status: String(url).endsWith('/missing') ? 404 : 200,
+        headers: { 'Cache-Control': 'max-age=7200', [header]: `${original}, must-revalidate` },
+      }));
+      const responses = await Promise.all([liveUrl, 'https://worker.example/live/org/site/missing'].map((url) => (
+        runRequest(url, {
+          headers: { 'X-BYO-CDN-Type': cdn, 'X-Push-Invalidation': 'enabled' },
+        }, env)
+      )));
+      responses.forEach((response) => {
+        expect(response.headers.get(header)).toBe(`${capped}, must-revalidate`);
+        if (cdn !== 'cloudfront') expect(response.headers.get('Cache-Control')).toBe('max-age=7200');
+      });
+    });
+
+    it.each([
+      [900, 'enabled', 'max-age=300', 'max-age=300'],
+      [0, 'enabled', 'max-age=172800', 'max-age=0'],
+      ['-1', 'enabled', 'max-age=172800', 'max-age=172800'],
+      ['abc', 'enabled', 'max-age=172800', 'max-age=172800'],
+      [60, 'disabled', 'max-age=300', 'max-age=300'],
+      [60, 'enabled', 'no-store', 'no-store'],
+    ])('uses TTL limit %s with push %s and EDS policy %s', async (limit, push, original, expected) => {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(MOCK_EDS_HTML, {
+        headers: { ...fastlyHeaders, 'Surrogate-Control': original },
+      }));
+      const response = await runRequest(liveUrl, {
+        headers: { 'X-BYO-CDN-Type': 'fastly', 'X-Push-Invalidation': push },
+      }, { ...EDS_CACHING_ENABLED, EDS_PUSH_INVALIDATION_CDN_TTL_SECONDS: limit });
+      expect(response.headers.get('Surrogate-Control')).toBe(expected);
+    });
+
     it.each([undefined, false, 'false', 'yes'])('keeps token responses private with switch %s', async (flag) => {
       const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(MOCK_EDS_HTML, {
         headers: fastlyHeaders,
@@ -563,14 +639,14 @@ describe('da-sc worker', () => {
         }, { ENABLE_EDS_AUTH_CACHE_AND_PUSH_INVALIDATION: enabled });
 
         const upstreamHeaders = new Headers(fetchSpy.mock.lastCall?.[1]?.headers);
-        expect(upstreamHeaders.get('X-Forwarded-Host')).toBe(forwardedHost);
+        expect(upstreamHeaders.get('X-Forwarded-Host')).toBe(enabled ? forwardedHost : null);
         expect(upstreamHeaders.get('X-Push-Invalidation')).toBe(enabled && push ? 'enabled' : null);
         expect(response.status).toBe(status);
         expect(await response.json()).toEqual({ error: body });
         expect(response.headers.get('X-Error')).toBe(xError);
-        const useEdsPolicy = enabled || !token;
-        expect(response.headers.get('Cache-Control')).toBe(useEdsPolicy ? 'private, no-cache' : 'private, no-store');
-        expect(response.headers.get('Surrogate-Control')).toBe(useEdsPolicy ? 'max-age=0' : null);
+        const legacyPolicy = token ? 'private, no-store' : 'no-store';
+        expect(response.headers.get('Cache-Control')).toBe(enabled ? 'private, no-cache' : legacyPolicy);
+        expect(response.headers.get('Surrogate-Control')).toBe(enabled ? 'max-age=0' : null);
         expect(response.headers.has('ETag')).toBe(false);
       });
     });
@@ -581,7 +657,7 @@ describe('da-sc worker', () => {
       }));
       const response = await runRequest(liveUrl, {
         headers: { Authorization: 'token secret', 'X-BYO-CDN-Type': 'cloudfront' },
-      });
+      }, {});
       expect(response.headers.get('Cache-Control')).toBe('private, no-store');
       expect(response.headers.has('Surrogate-Control')).toBe(false);
     });
@@ -667,7 +743,7 @@ describe('da-sc worker', () => {
       });
       expect(response.status).toBe(status === 200 ? 304 : status);
       expect(response.headers.has('ETag')).toBe(status === 200);
-      expect(response.headers.get('Cache-Control')).toBe('private, no-store');
+      expect(response.headers.get('Cache-Control')).toBe('no-store');
     });
 
     it('does not use an ETag to hide a conversion failure or forward upstream cache headers', async () => {

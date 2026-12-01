@@ -44,9 +44,9 @@ function getTld(tier: string): string {
   return 'live';
 }
 
-export function getCtx(url: string): Ctx {
+export function getCtx(url: string, useEdsCaching = true): Ctx {
   const urlObj = new URL(url);
-  const contentRoute = getContentRoute(urlObj.pathname);
+  const contentRoute = useEdsCaching ? getContentRoute(urlObj.pathname) : undefined;
   if (contentRoute) {
     const {
       tier, org, site, path,

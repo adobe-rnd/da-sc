@@ -23,13 +23,14 @@ type Cdn = keyof typeof CDN_HEADERS;
 
 export type CacheEnv = {
   ENABLE_EDS_AUTH_CACHE_AND_PUSH_INVALIDATION?: boolean | string;
+  EDS_PUSH_INVALIDATION_CDN_TTL_SECONDS?: number | string;
 };
 
 type EdsCacheRequest = {
   headers: Record<string, string>;
   cdn: Cdn | undefined;
   token: string | undefined;
-  allowAuthenticatedCaching: boolean;
+  pushTtlLimit: number | undefined;
 };
 
 function getCdn(headers: Headers): Cdn | undefined {
@@ -53,19 +54,20 @@ export function getEdsCacheRequest(
 ): EdsCacheRequest {
   const cdn = getCdn(incoming);
   const host = incoming.get('X-Forwarded-Host');
-  const enabled = env.ENABLE_EDS_AUTH_CACHE_AND_PUSH_INVALIDATION;
-  // Wrangler vars can be booleans; .dev.vars values are strings.
-  const allowAuthenticatedCaching = enabled === true || enabled === 'true';
   const pushRequested = /^(enabled|enable)$/.test(incoming.get('X-Push-Invalidation') ?? '');
   const headers: Record<string, string> = {};
   if (token) headers.Authorization = token;
   if (host) headers['X-Forwarded-Host'] = host;
   if (cdn) headers['X-BYO-CDN-Type'] = cdn;
-  if (allowAuthenticatedCaching && pushRequested) {
+  let pushTtlLimit: number | undefined;
+  if (pushRequested) {
     headers['X-Push-Invalidation'] = 'enabled';
+    const value = String(env.EDS_PUSH_INVALIDATION_CDN_TTL_SECONDS ?? '').trim();
+    const seconds = Number(value);
+    if (/^\d+$/.test(value) && Number.isSafeInteger(seconds)) pushTtlLimit = seconds;
   }
   return {
-    headers, cdn, token, allowAuthenticatedCaching,
+    headers, cdn, token, pushTtlLimit,
   };
 }
 
@@ -77,12 +79,23 @@ function withoutSharedMaxAge(policy: string): string {
     ? policy : filtered.map((part) => part.trim()).join(', ');
 }
 
+function limitSharedTtl(policy: string, directive: RegExp, limit: number | undefined): string {
+  if (limit === undefined) return policy;
+  // Match whole directives so text inside quoted values is not rewritten.
+  return policy.replace(/(?:[^",]|"[^"]*")+/g, (part) => part.replace(
+    directive,
+    (original: string, prefix: string, seconds: string, suffix: string): string => (
+      Number(seconds) > limit ? `${prefix}${limit}${suffix}` : original
+    ),
+  ));
+}
+
 export function copyEdsCacheHeaders(
   upstream: Response,
   downstream: Headers,
   request: EdsCacheRequest,
 ): void {
-  const { cdn, token, allowAuthenticatedCaching } = request;
+  const { cdn, token, pushTtlLimit } = request;
   const fields = cdn && CDN_HEADERS[cdn];
   const copy = (name: string): void => {
     const value = upstream.headers.get(name);
@@ -95,16 +108,26 @@ export function copyEdsCacheHeaders(
   // EDS provides its own non-cacheable policy for these error statuses.
   const edsPolicyStatus = status === 200 || status === 404
     || status === 400 || status === 401 || status === 429 || (status >= 500 && status < 600);
-  if (token && (!allowAuthenticatedCaching || !edsPolicyStatus)) {
+  if (token && !edsPolicyStatus) {
     downstream.set('Cache-Control', 'private, no-store');
     return;
   }
 
   const edsPolicy = upstream.headers.get('Cache-Control') ?? '';
-  const policy = cdn === 'cloudfront' ? edsPolicy : withoutSharedMaxAge(edsPolicy);
+  const policy = cdn === 'cloudfront'
+    ? limitSharedTtl(edsPolicy, /^(\s*s-maxage\s*=\s*)(\d+)(\s*)$/i, pushTtlLimit)
+    : withoutSharedMaxAge(edsPolicy);
   downstream.set('Cache-Control', policy || 'no-store');
   // Don't let a CDN override the no-store fallback when EDS sent no browser policy.
-  if (policy && fields && fields.policy) copy(fields.policy);
+  if (policy && fields && fields.policy) {
+    const vendorPolicy = upstream.headers.get(fields.policy);
+    if (vendorPolicy !== null) {
+      const directive = cdn === 'akamai'
+        ? /^(\s*cache-maxage\s*=\s*)(\d+)(s?\s*)$/i
+        : /^(\s*max-age\s*=\s*)(\d+)(\s*)$/i;
+      downstream.set(fields.policy, limitSharedTtl(vendorPolicy, directive, pushTtlLimit));
+    }
+  }
 }
 
 export function mapEdsLocation(
