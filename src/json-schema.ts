@@ -41,7 +41,7 @@ function respond(request: Request): Response {
       headers: {
         ...BASE_HEADERS,
         'Access-Control-Allow-Methods': 'GET, OPTIONS',
-        'Access-Control-Allow-Headers': 'Authorization',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization',
         'Access-Control-Max-Age': '86400',
       },
     });

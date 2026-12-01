@@ -120,7 +120,7 @@ describe('handleJsonSchemaRequest', () => {
     });
     expect(response.status).toBe(204);
     expect(response.headers.get('Access-Control-Allow-Methods')).toBe('GET, OPTIONS');
-    expect(response.headers.get('Access-Control-Allow-Headers')).toBe('Authorization');
+    expect(response.headers.get('Access-Control-Allow-Headers')).toBe('Content-Type, Authorization');
     expect(response.headers.get('Access-Control-Max-Age')).toBe('86400');
     expect(response.headers.has('Cache-Control')).toBe(false);
     expectBaseHeaders(response);
