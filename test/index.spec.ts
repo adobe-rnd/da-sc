@@ -510,7 +510,31 @@ describe('da-sc worker', () => {
       expect(response.headers.get('Surrogate-Key')).toBe('page');
     });
 
-    it.each([200, 404])('uses the global switch for token caching and push on a %s', async (status) => {
+    it.each<[number, Record<string, string>]>([
+      [200, {}],
+      [404, { Via: 'varnish' }],
+      [200, { 'X-BYO-CDN-Type': 'unknown', Via: 'varnish', 'X-Push-Invalidation': 'no' }],
+    ])('keeps token %s responses private without explicit CDN opt-in (%j)', async (status, headers) => {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(MOCK_EDS_HTML, {
+        status, headers: fastlyHeaders,
+      }));
+      const response = await runRequest(liveUrl, { headers: { ...headers, Authorization: 'token secret' } });
+      expect(response.status).toBe(status);
+      expect(response.headers.get('Cache-Control')).toBe('private, no-store');
+      expect(response.headers.has('Surrogate-Control')).toBe(false);
+      expect(response.headers.has('Surrogate-Key')).toBe(false);
+    });
+
+    it('allows authorized caching with push opt-in alone', async () => {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(MOCK_EDS_HTML, { headers: fastlyHeaders }));
+      const response = await runRequest(liveUrl, {
+        headers: { Authorization: 'token secret', 'X-Push-Invalidation': 'enable' },
+      });
+      expect(response.headers.get('Cache-Control')).toBe(fastlyHeaders['Cache-Control']);
+      expect(response.headers.has('Surrogate-Control')).toBe(false);
+    });
+
+    it.each([200, 404])('allows token caching and push opt-in on a %s', async (status) => {
       const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, options) => {
         const push = new Headers(options?.headers).has('X-Push-Invalidation');
         return new Response(MOCK_EDS_HTML, {
@@ -775,7 +799,7 @@ describe('da-sc worker', () => {
       });
       expect(response.status).toBe(status === 200 ? 304 : status);
       expect(response.headers.has('ETag')).toBe(status === 200);
-      expect(response.headers.get('Cache-Control')).toBe('no-store');
+      expect(response.headers.get('Cache-Control')).toBe('private, no-store');
     });
 
     it('does not use an ETag to hide a conversion failure or forward upstream cache headers', async () => {

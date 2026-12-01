@@ -30,14 +30,11 @@ type EdsCacheRequest = {
   headers: Record<string, string>;
   cdn: Cdn | undefined;
   token: string | undefined;
+  cdnOptIn: boolean;
   pushTtlLimit: number | undefined;
 };
 
-function getCdn(headers: Headers): Cdn | undefined {
-  const explicit = headers.get('X-BYO-CDN-Type');
-  if (explicit === 'akamai' || explicit === 'fastly' || explicit === 'cloudflare' || explicit === 'cloudfront') {
-    return explicit;
-  }
+function inferCdn(headers: Headers): Cdn | undefined {
   const via = headers.get('Via') ?? '';
   const loop = headers.get('CDN-Loop') ?? '';
   if (/akamai/i.test(via)) return 'akamai';
@@ -52,7 +49,10 @@ export function getEdsCacheRequest(
   token: string | undefined,
   env: CacheEnv,
 ): EdsCacheRequest {
-  const cdn = getCdn(incoming);
+  const explicitCdn = incoming.get('X-BYO-CDN-Type');
+  const supportedCdn = explicitCdn === 'akamai' || explicitCdn === 'fastly'
+    || explicitCdn === 'cloudflare' || explicitCdn === 'cloudfront';
+  const cdn = supportedCdn ? explicitCdn : inferCdn(incoming);
   const host = incoming.get('X-Forwarded-Host');
   const pushRequested = /^(enabled|enable)$/.test(incoming.get('X-Push-Invalidation') ?? '');
   const headers: Record<string, string> = {};
@@ -67,7 +67,7 @@ export function getEdsCacheRequest(
     if (/^\d+$/.test(value) && Number.isSafeInteger(seconds)) pushTtlLimit = seconds;
   }
   return {
-    headers, cdn, token, pushTtlLimit,
+    headers, cdn, token, cdnOptIn: supportedCdn || pushRequested, pushTtlLimit,
   };
 }
 
@@ -95,24 +95,26 @@ export function copyEdsCacheHeaders(
   downstream: Headers,
   request: EdsCacheRequest,
 ): void {
-  const { cdn, token, pushTtlLimit } = request;
+  const {
+    cdn, token, cdnOptIn, pushTtlLimit,
+  } = request;
   const fields = cdn && CDN_HEADERS[cdn];
   const copy = (name: string): void => {
     const value = upstream.headers.get(name);
     if (value !== null) downstream.set(name, value);
   };
   ['Vary', 'X-Error', 'X-Robots-Tag'].forEach(copy);
-  if (fields) fields.tags.forEach(copy);
 
   const { status } = upstream;
   // EDS provides its own non-cacheable policy for these error statuses.
   const edsPolicyStatus = status === 200 || status === 404
     || status === 400 || status === 401 || status === 429 || (status >= 500 && status < 600);
-  if (token && !edsPolicyStatus) {
+  if (token && (!cdnOptIn || !edsPolicyStatus)) {
     downstream.set('Cache-Control', 'private, no-store');
     return;
   }
 
+  if (fields) fields.tags.forEach(copy);
   const edsPolicy = upstream.headers.get('Cache-Control') ?? '';
   const policy = cdn === 'cloudfront'
     ? limitSharedTtl(edsPolicy, /^(\s*s-maxage\s*=\s*)(\d+)(\s*)$/i, pushTtlLimit)
