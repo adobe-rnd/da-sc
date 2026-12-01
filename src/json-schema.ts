@@ -84,8 +84,15 @@ export async function handleJsonSchemaRequest(request: Request): Promise<Respons
   let response: Response;
   try {
     response = respond(request);
-  } catch {
-    console.error({ status: 500, event: 'schema_error', method: request.method });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error({
+      status: 500,
+      event: 'schema_error',
+      method: request.method,
+      path: new URL(request.url).pathname,
+      error: message,
+    });
     response = textResponse(500, 'Internal Server Error', { 'Cache-Control': 'no-store' });
   }
   if (request.headers.has('Authorization')) {

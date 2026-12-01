@@ -187,7 +187,13 @@ describe('schema failure logging', () => {
     expect(response.headers.get('Cache-Control')).toBe(cacheControl);
     expectBaseHeaders(response);
     expect(await response.text()).toBe('Internal Server Error');
-    expect(errorSpy.mock.calls).toEqual([[{ status: 500, event: 'schema_error', method: 'GET' }]]);
+    expect(errorSpy.mock.calls).toEqual([[{
+      status: 500,
+      event: 'schema_error',
+      method: 'GET',
+      path: LISTED,
+      error: 'private SDK details',
+    }]]);
   });
 
   it('logs a serialization exception and returns a sanitized 500', async () => {
@@ -206,7 +212,13 @@ describe('schema failure logging', () => {
 
     expect(response.status).toBe(500);
     expect(await response.text()).toBe('Internal Server Error');
-    expect(errorSpy.mock.calls).toEqual([[{ status: 500, event: 'schema_error', method: 'GET' }]]);
+    expect(errorSpy.mock.calls).toEqual([[{
+      status: 500,
+      event: 'schema_error',
+      method: 'GET',
+      path: LISTED,
+      error: 'private serialization details',
+    }]]);
   });
 
   it.each([
