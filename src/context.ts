@@ -30,7 +30,7 @@ export function getContentRoute(pathname: string): ContentRoute | undefined {
   const [, tier, org, site, ...rest] = pathname.split('/');
   if (tier !== 'preview' && tier !== 'review' && tier !== 'live') return undefined;
   const slug = /^[a-z0-9-]+$/i;
-  if (!org || !site || !slug.test(org) || !slug.test(site) || !rest.length) return undefined;
+  if (!org || !site || !slug.test(org) || !slug.test(site)) return undefined;
   const path = rest.join('/');
   const suffix = path.endsWith('.json') ? '.json' : '';
   return {

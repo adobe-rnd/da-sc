@@ -359,6 +359,37 @@ describe('da-sc worker', () => {
       'X-Robots-Tag': 'noindex, nofollow',
     };
 
+    it.each([
+      ['', true],
+      ['/', true],
+      ['', false],
+      ['/', false],
+    ])('fetches the site root with suffix "%s" and caching enabled: %s', async (suffix, enabled) => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(MOCK_EDS_HTML, {
+        headers: fastlyHeaders,
+      }));
+      const url = `https://worker.example/live/org/site${suffix}`;
+      const env = { ENABLE_EDS_AUTH_CACHE_AND_PUSH_INVALIDATION: enabled };
+      const response = await runRequest(url, {
+        headers: { 'X-BYO-CDN-Type': 'fastly' },
+      }, env);
+
+      const cacheOptions = enabled ? { redirect: 'manual', headers: { 'X-BYO-CDN-Type': 'fastly' } } : {};
+      expect(fetchSpy).toHaveBeenCalledWith('https://main--site--org.aem.live/', {
+        cf: { scrapeShield: false },
+        ...cacheOptions,
+      });
+      expect(response.status).toBe(200);
+      expect(response.headers.get('Surrogate-Control')).toBe(enabled ? 'max-age=300' : null);
+      expect(response.headers.has('ETag')).toBe(enabled);
+
+      const preflight = await runRequest(url, { method: 'OPTIONS' }, env);
+      const allowHeaders = 'Content-Type, Authorization';
+      expect(preflight.headers.get('Access-Control-Allow-Headers')).toBe(
+        enabled ? `${allowHeaders}, If-None-Match` : allowHeaders,
+      );
+    });
+
     it.each(['', '.json'])('maps the live URL with suffix "%s" and only forwards allowed headers', async (suffix) => {
       const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(MOCK_EDS_HTML, {
         headers: {

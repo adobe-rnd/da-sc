@@ -53,7 +53,7 @@ describe('getCtx', () => {
     const legacy = getCtx('https://worker.example/stage/org/site/blog.json/post');
     expect(legacy.contentPath).toBe('blog/post');
     expect(legacy.contentRoute).toBeUndefined();
-    expect(getCtx('https://worker.example/live/org/site').contentRoute).toBeUndefined();
+    expect(getCtx('https://worker.example/live/org').contentRoute).toBeUndefined();
   });
 
   it('throws usage error when org and site are missing', () => {
