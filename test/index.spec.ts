@@ -416,7 +416,7 @@ describe('da-sc worker', () => {
           ...fastlyHeaders,
           'Cache-Control': 'max-age=7200, s-maxage=300',
           'CDN-Cache-Control': 'max-age=300',
-          'Edge-Control': 'cache-maxage=300s',
+          'Edge-Control': '!no-store,max-age=300s,downstream-ttl=7200s',
           'Edge-Cache-Tag': 'edge,site_404',
           'Cache-Tag': 'cloudflare,site_404',
           'X-Cache-Tag': 'cloudflare,site_404',
@@ -512,7 +512,7 @@ describe('da-sc worker', () => {
     });
 
     it.each([
-      ['akamai', 'Edge-Control', 'cache-maxage=172800s', 'cache-maxage=900s'],
+      ['akamai', 'Edge-Control', '!no-store,max-age=172800s,downstream-ttl=7200s', '!no-store,max-age=900s,downstream-ttl=7200s'],
       ['fastly', 'Surrogate-Control', 'max-age=172800', 'max-age=900'],
       ['cloudflare', 'CDN-Cache-Control', 'max-age=172800', 'max-age=900'],
       ['cloudfront', 'Cache-Control', 'max-age=7200, s-maxage=172800', 'max-age=7200, s-maxage=900'],

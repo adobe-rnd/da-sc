@@ -123,7 +123,7 @@ export function copyEdsCacheHeaders(
     const vendorPolicy = upstream.headers.get(fields.policy);
     if (vendorPolicy !== null) {
       const directive = cdn === 'akamai'
-        ? /^(\s*cache-maxage\s*=\s*)(\d+)(s?\s*)$/i
+        ? /^(\s*max-age\s*=\s*)(\d+)(s?\s*)$/i
         : /^(\s*max-age\s*=\s*)(\d+)(\s*)$/i;
       downstream.set(fields.policy, limitSharedTtl(vendorPolicy, directive, pushTtlLimit));
     }
