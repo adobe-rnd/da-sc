@@ -26,16 +26,6 @@ name = "da-sc-ci"
 [env.ci.vars]
 VERSION = "@@VERSION@@-ci"
 ENVIRONMENT = "ci"
-ENABLE_EDS_AUTH_CACHE_AND_PUSH_INVALIDATION = true
-
-# Manual deployment for the standalone CDN test harness; not used by CI.
-[env.cdn-test]
-name = "da-sc-cdn-test"
-workers_dev = true
-preview_urls = false
-[env.cdn-test.vars]
-VERSION = "@@VERSION@@-cdn-test"
-ENVIRONMENT = "cdn-test"
 ENABLE_EDS_AUTH_CACHE_AND_PUSH_INVALIDATION = false
 
 # Production environment

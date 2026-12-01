@@ -13,7 +13,6 @@
     "build": "wrangler build",
     "deploy": "wrangler deploy",
     "deploy:ci": "node prepare-deploy.js && wrangler deploy -e ci -c wrangler-versioned.toml",
-    "deploy:cdn-test": "node prepare-deploy.js && wrangler deploy -e cdn-test -c wrangler-versioned.toml",
     "deploy:production": "node prepare-deploy.js && wrangler deploy -e production -c wrangler-versioned.toml",
     "lint": "eslint . --ignore-pattern dist/",
     "test": "vitest run",
