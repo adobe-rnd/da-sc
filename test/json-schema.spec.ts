@@ -22,11 +22,11 @@ vi.mock('@adobe/da-sc-sdk', async (importOriginal) => {
 
 const SCHEMA_ORIGIN = 'https://headless.adobe.net';
 const PATHS = [
-  '/schemas/shared/image/v1.0.0.json',
-  '/schemas/shared/file/v1.0.0.json',
+  '/schemas/shared/image/versions/1.0.0',
+  '/schemas/shared/file/versions/1.0.0',
 ];
 const [LISTED] = PATHS;
-const UNKNOWN = '/schemas/shared/unknown-schema/v1.0.0.json';
+const UNKNOWN = '/schemas/shared/unknown-schema/versions/1.0.0';
 
 async function run(path: string, init?: RequestInit): Promise<Response> {
   return handleJsonSchemaRequest(new Request(`https://schemas.test${path}`, init));
@@ -59,16 +59,17 @@ describe('handleJsonSchemaRequest', () => {
     '/schemas/',
     '/schemas/shared/',
     `${LISTED}/`,
-    LISTED.replace('/v', '/V'),
-    LISTED.replace('.json', '%2Ejson'),
+    LISTED.replace('/versions/', '/Versions/'),
+    LISTED.replace('1.0.0', '1%2E0.0'),
     LISTED.replace('/schemas/', '/schemas//'),
-    LISTED.replace('/v1.0.0', '/1.0.0'),
-    LISTED.replace('/v1.0.0', '/vv1.0.0'),
-    LISTED.replace('/v1.0.0', '/v1.0'),
-    LISTED.replace('/v1.0.0', '/v01.0.0'),
+    LISTED.replace('/versions/1.0.0', '/v1.0.0.json'),
+    LISTED.replace('/versions/', '/'),
+    LISTED.replace('1.0.0', 'v1.0.0'),
+    LISTED.replace('1.0.0', '1.0'),
+    LISTED.replace('1.0.0', '01.0.0'),
     LISTED.replace('/image/', '/image/x/'),
-    '/schemas/shared/image%2Fv1.0.0.json',
-    '/schemas/shared/image%2Ffile/v1.0.0.json',
+    '/schemas/shared/image/versions%2F1.0.0',
+    '/schemas/shared/image%2Ffile/versions/1.0.0',
   ])('returns a no-store 404 for malformed path %s without an SDK lookup', async (path) => {
     const lookup = vi.mocked(getSharedSchema);
     lookup.mockClear();
@@ -86,7 +87,7 @@ describe('handleJsonSchemaRequest', () => {
   it.each([
     [UNKNOWN, 'GET'],
     [UNKNOWN, 'POST'],
-    [LISTED.replace('/v1.0.0', '/v999.0.0'), 'GET'],
+    [LISTED.replace('1.0.0', '999.0.0'), 'GET'],
   ])('returns a 404 cacheable for 60 s on a lookup miss for %s (%s)', async (path, method) => {
     const response = await run(path, { method });
 
@@ -210,7 +211,7 @@ describe('schema failure logging', () => {
 
   it.each([
     ['/schemas', 'GET', 404],
-    [LISTED.replace('/v1.0.0', '/vv1.0.0'), 'GET', 404],
+    [LISTED.replace('1.0.0', 'v1.0.0'), 'GET', 404],
     [LISTED, 'POST', 405],
     [UNKNOWN, 'OPTIONS', 204],
     [LISTED, 'GET', 200],

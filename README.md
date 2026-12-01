@@ -20,7 +20,7 @@ The conversion is handled by `@adobe/da-sc-sdk` (`convertHtmlToJson`), while thi
 The Worker also serves the shared JSON Schemas bundled in `@adobe/da-sc-sdk`:
 
 ```
-/schemas/shared/{name}/v{major}.{minor}.{patch}.json
+/schemas/shared/{name}/versions/{major}.{minor}.{patch}
 ```
 
 Each schema is served at the path of its `$id` (`https://headless.adobe.net/schemas/shared/...`),

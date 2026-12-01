@@ -312,7 +312,7 @@ describe('da-sc worker', () => {
     it.each([
       '/schemas',
       '/schemas/',
-      '/schemas/shared/demo-card/v1.0.0.json',
+      '/schemas/shared/demo-card/versions/1.0.0',
       '/schemas/anything',
     ])('returns 404 (204 for OPTIONS) for %s without calling EDS', async (path) => {
       const fetchSpy = vi.spyOn(globalThis, 'fetch');
@@ -329,7 +329,7 @@ describe('da-sc worker', () => {
 
     it('serves a shared schema from the SDK without calling EDS', async () => {
       const fetchSpy = vi.spyOn(globalThis, 'fetch');
-      const response = await runRequest('http://example.com/schemas/shared/image/v1.0.0.json');
+      const response = await runRequest('http://example.com/schemas/shared/image/versions/1.0.0');
       expect(response.status).toBe(200);
       expect(response.headers.get('Content-Type')).toBe('application/schema+json');
       expect(fetchSpy).not.toHaveBeenCalled();
