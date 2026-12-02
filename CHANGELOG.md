@@ -1,3 +1,10 @@
+# [1.5.0](https://github.com/adobe-rnd/da-sc/compare/v1.4.2...v1.5.0) (2026-12-02)
+
+
+### Features
+
+* align JSON delivery caching with EDS ([#31](https://github.com/adobe-rnd/da-sc/issues/31)) ([44ee9db](https://github.com/adobe-rnd/da-sc/commit/44ee9db5ac648430251d742e3dc1c516af8571eb))
+
 ## [1.4.2](https://github.com/adobe-rnd/da-sc/compare/v1.4.1...v1.4.2) (2026-11-30)
 
 
