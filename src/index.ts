@@ -10,13 +10,14 @@
  * governing permissions and limitations under the License.
  */
 import { handleContentRequest } from './content.js';
+import type { CacheEnv } from './eds-cache.js';
 import { handleJsonSchemaRequest, isJsonSchemaPath } from './json-schema.js';
 
 export default {
-  async fetch(request: Request): Promise<Response> {
+  async fetch(request: Request, env: CacheEnv = {}): Promise<Response> {
     if (isJsonSchemaPath(new URL(request.url).pathname)) {
       return handleJsonSchemaRequest(request);
     }
-    return handleContentRequest(request);
+    return handleContentRequest(request, env);
   },
 };
