@@ -123,7 +123,7 @@ export default {
       const responseHeaders = new Headers(corsHeaders);
       const { status } = edsResp;
       if (contentRoute && edsCache) {
-        copyEdsCacheHeaders(edsResp, responseHeaders, edsCache);
+        copyEdsCacheHeaders(edsResp, responseHeaders, edsCache.pushTtlLimit);
         const redirect = status >= 300 && status < 400 && status !== 304;
         if (redirect || status === 204 || status === 205 || status === 304) {
           responseHeaders.set('Access-Control-Expose-Headers', 'X-Error, Cache-Control');

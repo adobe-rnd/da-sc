@@ -12,14 +12,16 @@
 
 import type { ContentRoute } from './context.js';
 
-const CDN_HEADERS = {
-  akamai: { policy: 'Edge-Control', tags: ['Edge-Cache-Tag'] },
-  fastly: { policy: 'Surrogate-Control', tags: ['Surrogate-Key'] },
-  cloudflare: { policy: 'CDN-Cache-Control', tags: ['Cache-Tag', 'X-Cache-Tag'] },
-  cloudfront: { policy: undefined, tags: ['X-Amz-Meta-Cache-Tag'] },
-} as const;
+const CACHE_TTL_DIRECTIVES = {
+  'Cache-Control': /^(\s*s-maxage\s*=\s*)(\d+)(\s*)$/i,
+  'CDN-Cache-Control': /^(\s*max-age\s*=\s*)(\d+)(\s*)$/i,
+  'Edge-Control': /^(\s*max-age\s*=\s*)(\d+)(s?\s*)$/i,
+  'Surrogate-Control': /^(\s*max-age\s*=\s*)(\d+)(\s*)$/i,
+};
 
-type Cdn = keyof typeof CDN_HEADERS;
+const CACHE_TAG_HEADERS = [
+  'Cache-Tag', 'X-Cache-Tag', 'Edge-Cache-Tag', 'Surrogate-Key', 'X-Amz-Meta-Cache-Tag',
+];
 
 export type CacheEnv = {
   ENABLE_EDS_AUTH_CACHE_AND_PUSH_INVALIDATION?: boolean | string;
@@ -28,37 +30,21 @@ export type CacheEnv = {
 
 type EdsCacheRequest = {
   headers: Record<string, string>;
-  cdn: Cdn | undefined;
-  token: string | undefined;
-  cdnOptIn: boolean;
   pushTtlLimit: number | undefined;
 };
-
-function inferCdn(headers: Headers): Cdn | undefined {
-  const via = headers.get('Via') ?? '';
-  const loop = headers.get('CDN-Loop') ?? '';
-  if (/akamai/i.test(via)) return 'akamai';
-  if (/varnish/i.test(via) || /fastly$/i.test(loop)) return 'fastly';
-  if (/cloudflare/i.test(loop)) return 'cloudflare';
-  if (/cloudfront/i.test(via)) return 'cloudfront';
-  return undefined;
-}
 
 export function getEdsCacheRequest(
   incoming: Headers,
   token: string | undefined,
   env: CacheEnv,
 ): EdsCacheRequest {
-  const explicitCdn = incoming.get('X-BYO-CDN-Type');
-  const supportedCdn = explicitCdn === 'akamai' || explicitCdn === 'fastly'
-    || explicitCdn === 'cloudflare' || explicitCdn === 'cloudfront';
-  const cdn = supportedCdn ? explicitCdn : inferCdn(incoming);
-  const host = incoming.get('X-Forwarded-Host');
   const pushRequested = /^(enabled|enable)$/.test(incoming.get('X-Push-Invalidation') ?? '');
   const headers: Record<string, string> = {};
   if (token) headers.Authorization = token;
-  if (host) headers['X-Forwarded-Host'] = host;
-  if (cdn) headers['X-BYO-CDN-Type'] = cdn;
+  ['X-Forwarded-Host', 'X-BYO-CDN-Type', 'Via', 'CDN-Loop'].forEach((name) => {
+    const value = incoming.get(name);
+    if (value) headers[name] = value;
+  });
   let pushTtlLimit: number | undefined;
   if (pushRequested) {
     headers['X-Push-Invalidation'] = 'enabled';
@@ -66,17 +52,7 @@ export function getEdsCacheRequest(
     const seconds = Number(value);
     if (/^\d+$/.test(value) && Number.isSafeInteger(seconds)) pushTtlLimit = seconds;
   }
-  return {
-    headers, cdn, token, cdnOptIn: supportedCdn || pushRequested, pushTtlLimit,
-  };
-}
-
-function withoutSharedMaxAge(policy: string): string {
-  // A quoted directive value can contain commas; don't split those directives.
-  const directives = policy.match(/(?:[^",]|"[^"]*")+/g) ?? [];
-  const filtered = directives.filter((part) => !/^\s*s-maxage\s*(?:=|$)/i.test(part));
-  return filtered.length === directives.length
-    ? policy : filtered.map((part) => part.trim()).join(', ');
+  return { headers, pushTtlLimit };
 }
 
 function limitSharedTtl(policy: string, directive: RegExp, limit: number | undefined): string {
@@ -93,43 +69,19 @@ function limitSharedTtl(policy: string, directive: RegExp, limit: number | undef
 export function copyEdsCacheHeaders(
   upstream: Response,
   downstream: Headers,
-  request: EdsCacheRequest,
+  pushTtlLimit: number | undefined,
 ): void {
-  const {
-    cdn, token, cdnOptIn, pushTtlLimit,
-  } = request;
-  const fields = cdn && CDN_HEADERS[cdn];
   const copy = (name: string): void => {
     const value = upstream.headers.get(name);
     if (value !== null) downstream.set(name, value);
   };
   ['Vary', 'X-Error', 'X-Robots-Tag'].forEach(copy);
 
-  const { status } = upstream;
-  // EDS provides its own non-cacheable policy for these error statuses.
-  const edsPolicyStatus = status === 200 || status === 404
-    || status === 400 || status === 401 || status === 429 || (status >= 500 && status < 600);
-  if (token && (!cdnOptIn || !edsPolicyStatus)) {
-    downstream.set('Cache-Control', 'private, no-store');
-    return;
-  }
-
-  if (fields) fields.tags.forEach(copy);
-  const edsPolicy = upstream.headers.get('Cache-Control') ?? '';
-  const policy = cdn === 'cloudfront'
-    ? limitSharedTtl(edsPolicy, /^(\s*s-maxage\s*=\s*)(\d+)(\s*)$/i, pushTtlLimit)
-    : withoutSharedMaxAge(edsPolicy);
-  downstream.set('Cache-Control', policy || 'no-store');
-  // Don't let a CDN override the no-store fallback when EDS sent no browser policy.
-  if (policy && fields && fields.policy) {
-    const vendorPolicy = upstream.headers.get(fields.policy);
-    if (vendorPolicy !== null) {
-      const directive = cdn === 'akamai'
-        ? /^(\s*max-age\s*=\s*)(\d+)(s?\s*)$/i
-        : /^(\s*max-age\s*=\s*)(\d+)(\s*)$/i;
-      downstream.set(fields.policy, limitSharedTtl(vendorPolicy, directive, pushTtlLimit));
-    }
-  }
+  CACHE_TAG_HEADERS.forEach(copy);
+  Object.entries(CACHE_TTL_DIRECTIVES).forEach(([name, directive]) => {
+    const policy = upstream.headers.get(name);
+    if (policy !== null) downstream.set(name, limitSharedTtl(policy, directive, pushTtlLimit));
+  });
 }
 
 export function mapEdsLocation(
