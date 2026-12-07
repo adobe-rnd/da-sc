@@ -1,6 +1,6 @@
 {
   "name": "da-sc",
-  "version": "1.5.0",
+  "version": "1.5.2",
   "description": "Transform Edge Delivery Services HTML into a structured JSON representation.",
   "main": "src/index.js",
   "type": "module",
@@ -40,6 +40,6 @@
     "*.{js,ts}": "eslint --fix"
   },
   "dependencies": {
-    "@adobe/da-sc-sdk": "^0.7.0"
+    "@adobe/da-sc-sdk": "^0.8.0"
   }
 }

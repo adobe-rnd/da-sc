@@ -4,9 +4,10 @@ compatibility_date = "2025-07-10"
 compatibility_flags = ["global_fetch_strictly_public"]
 workers_dev = true
 
-# Workers Logs are turned off; real-time logs (wrangler tail) are still available.
+# Persist logs so they can be searched in the Cloudflare dashboard (Workers Logs).
 [observability]
-enabled = false
+enabled = true
+head_sampling_rate = 1
 
 [vars]
 VERSION = "@@VERSION@@-dev"
@@ -15,9 +16,9 @@ ENVIRONMENT = "dev"
 # Worker-wide opt-in for EDS caching behavior. False restores legacy delivery.
 # Before enabling it, verify login before shared-cache lookup. CDNs should
 # request the longer TTL only after verifying tag purges for cached 200s and 404s.
-ENABLE_EDS_AUTH_CACHE_AND_PUSH_INVALIDATION = false
+ENABLE_EDS_AUTH_CACHE_AND_PUSH_INVALIDATION = true
 # Optional: cap the push-enabled CDN TTL in seconds in each target environment.
-# EDS_PUSH_INVALIDATION_CDN_TTL_SECONDS = 900
+EDS_PUSH_INVALIDATION_CDN_TTL_SECONDS = 180
 
 # CI environment
 [env.ci]
@@ -33,4 +34,5 @@ name = "da-sc"
 [env.production.vars]
 VERSION = "@@VERSION@@"
 ENVIRONMENT = "production"
-ENABLE_EDS_AUTH_CACHE_AND_PUSH_INVALIDATION = false
+ENABLE_EDS_AUTH_CACHE_AND_PUSH_INVALIDATION = true
+EDS_PUSH_INVALIDATION_CDN_TTL_SECONDS = 180

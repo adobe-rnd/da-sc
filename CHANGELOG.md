@@ -1,3 +1,17 @@
+## [1.5.2](https://github.com/adobe-rnd/da-sc/compare/v1.5.1...v1.5.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* enable EDS cache and push invalidation in production ([#35](https://github.com/adobe-rnd/da-sc/issues/35)) ([58efd4d](https://github.com/adobe-rnd/da-sc/commit/58efd4d13e52eefd79a3e62c720c42706895626b))
+
+## [1.5.1](https://github.com/adobe-rnd/da-sc/compare/v1.5.0...v1.5.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* re-enable Workers Logs and Caching ([#34](https://github.com/adobe-rnd/da-sc/issues/34)) ([68fb182](https://github.com/adobe-rnd/da-sc/commit/68fb18201e52bcb082086b2c36f711332f64d321))
+
 # [1.5.0](https://github.com/adobe-rnd/da-sc/compare/v1.4.2...v1.5.0) (2026-12-02)
 
 
