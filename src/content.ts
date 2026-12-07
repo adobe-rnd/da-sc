@@ -14,10 +14,10 @@ import { getContentRoute, getCtx } from './context.js';
 import {
   copyEdsCacheHeaders, getEdsCacheRequest, mapEdsLocation, type CacheEnv,
 } from './eds-cache.js';
+import {
+  CORS_ALLOW_HEADERS, CORS_ALLOW_METHODS, NO_STORE, PRIVATE_NO_STORE,
+} from './http-policy.js';
 import { getJsonEtag, matchesJsonEtag } from './json-etag.js';
-
-const NO_STORE = 'no-store';
-const PRIVATE_NO_STORE = 'private, no-store';
 
 /**
  * Returns `Authorization` only for the `token` scheme (`Authorization: token <secret>`).
@@ -64,8 +64,8 @@ export async function handleContentRequest(
 ): Promise<Response> {
   const corsHeaders = {
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Access-Control-Allow-Methods': CORS_ALLOW_METHODS,
+    'Access-Control-Allow-Headers': CORS_ALLOW_HEADERS,
   };
   const tokenAuth = getAuthorizationToken(request);
   const ownErrorCacheControl = tokenAuth ? PRIVATE_NO_STORE : NO_STORE;

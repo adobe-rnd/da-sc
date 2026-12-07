@@ -317,20 +317,28 @@ describe('da-sc worker', () => {
   });
 
   describe('/schemas namespace dispatch', () => {
-    it.each([
+    const RESERVED_PATHS = [
       '/schemas',
       '/schemas/',
       '/schemas/shared/demo-card/versions/1.0.0',
       '/schemas/anything',
-    ])('returns 404 (204 for OPTIONS) for %s without calling EDS', async (path) => {
-      const fetchSpy = vi.spyOn(globalThis, 'fetch');
-      for (const method of ['GET', 'POST']) {
-        // eslint-disable-next-line no-await-in-loop
+    ];
+
+    it.each(RESERVED_PATHS.flatMap((path) => [[path, 'GET'], [path, 'POST']]))(
+      'returns 404 for %s (%s) without calling EDS',
+      async (path, method) => {
+        const fetchSpy = vi.spyOn(globalThis, 'fetch');
         const response = await runRequest(`http://example.com${path}`, { method });
         expect(response.status).toBe(404);
-      }
-      const preflight = await runRequest(`http://example.com${path}`, { method: 'OPTIONS' });
-      expect(preflight.status).toBe(204);
+        expect(fetchSpy).not.toHaveBeenCalled();
+        expect(mockedConvertHtmlToJson).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(RESERVED_PATHS)('answers preflight for %s with 204 without calling EDS', async (path) => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch');
+      const response = await runRequest(`http://example.com${path}`, { method: 'OPTIONS' });
+      expect(response.status).toBe(204);
       expect(fetchSpy).not.toHaveBeenCalled();
       expect(mockedConvertHtmlToJson).not.toHaveBeenCalled();
     });

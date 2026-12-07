@@ -10,10 +10,18 @@
  * governing permissions and limitations under the License.
  */
 import { getSharedSchema } from '@adobe/da-sc-sdk';
+import {
+  CORS_ALLOW_HEADERS, CORS_ALLOW_METHODS, NO_STORE, PRIVATE_NO_STORE,
+} from './http-policy.js';
 
 const IMMUTABLE_CACHE_CONTROL = 'public, max-age=31536000, immutable';
 const NOT_FOUND_CACHE_CONTROL = 'public, max-age=60';
-const SCHEMA_PATH = /^\/schemas\/shared\/([a-z][a-z0-9]*(?:-[a-z0-9]+)*)\/versions\/((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))$/;
+const SCHEMA_NAME_PATTERN = '[a-z][a-z0-9]*(?:-[a-z0-9]+)*';
+const SEMVER_NUMBER_PATTERN = '(?:0|[1-9][0-9]*)';
+const SEMVER_PATTERN = `${SEMVER_NUMBER_PATTERN}\\.${SEMVER_NUMBER_PATTERN}\\.${SEMVER_NUMBER_PATTERN}`;
+const SCHEMA_PATH = new RegExp(`^/schemas/shared/(${SCHEMA_NAME_PATTERN})/versions/(${SEMVER_PATTERN})$`);
+
+type SchemaId = { name: string; version: string };
 
 const BASE_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -26,6 +34,16 @@ export function isJsonSchemaPath(pathname: string): boolean {
   return pathname === '/schemas' || pathname.startsWith('/schemas/');
 }
 
+/** Parses `/schemas/shared/{name}/versions/{major}.{minor}.{patch}`, else `undefined`. */
+export function parseSchemaPath(pathname: string): SchemaId | undefined {
+  const match = SCHEMA_PATH.exec(pathname);
+  if (!match) {
+    return undefined;
+  }
+  const [, name, version] = match;
+  return { name, version };
+}
+
 function textResponse(status: number, body: string, headers: Record<string, string>): Response {
   return new Response(body, {
     status,
@@ -33,37 +51,37 @@ function textResponse(status: number, body: string, headers: Record<string, stri
   });
 }
 
-function respond(request: Request): Response {
+function getSchemaResponse(request: Request): Response {
   // Like the content handler, answer every preflight without a lookup.
   if (request.method === 'OPTIONS') {
     return new Response(null, {
       status: 204,
       headers: {
         ...BASE_HEADERS,
-        'Access-Control-Allow-Methods': 'GET, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+        'Access-Control-Allow-Methods': CORS_ALLOW_METHODS,
+        'Access-Control-Allow-Headers': CORS_ALLOW_HEADERS,
         'Access-Control-Max-Age': '86400',
       },
     });
   }
 
-  const [, name, version] = SCHEMA_PATH.exec(new URL(request.url).pathname) ?? [];
-  if (!name || !version) {
-    return textResponse(404, 'Not Found', { 'Cache-Control': 'no-store' });
+  const schemaId = parseSchemaPath(new URL(request.url).pathname);
+  if (!schemaId) {
+    return textResponse(404, 'Not Found', { 'Cache-Control': NO_STORE });
   }
 
-  const lookup = getSharedSchema({ name, version });
+  const lookup = getSharedSchema(schemaId);
   if ('error' in lookup) {
     console.warn({
-      status: 404, event: 'schema_not_found', name, version,
+      status: 404, event: 'schema_not_found', ...schemaId,
     });
     return textResponse(404, 'Not Found', { 'Cache-Control': NOT_FOUND_CACHE_CONTROL });
   }
 
   if (request.method !== 'GET') {
     return textResponse(405, 'Method Not Allowed', {
-      Allow: 'GET, OPTIONS',
-      'Cache-Control': 'no-store',
+      Allow: CORS_ALLOW_METHODS,
+      'Cache-Control': NO_STORE,
     });
   }
 
@@ -83,7 +101,7 @@ function respond(request: Request): Response {
 export async function handleJsonSchemaRequest(request: Request): Promise<Response> {
   let response: Response;
   try {
-    response = respond(request);
+    response = getSchemaResponse(request);
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
     console.error({
@@ -93,10 +111,10 @@ export async function handleJsonSchemaRequest(request: Request): Promise<Respons
       path: new URL(request.url).pathname,
       error: message,
     });
-    response = textResponse(500, 'Internal Server Error', { 'Cache-Control': 'no-store' });
+    response = textResponse(500, 'Internal Server Error', { 'Cache-Control': NO_STORE });
   }
   if (request.headers.has('Authorization')) {
-    response.headers.set('Cache-Control', 'private, no-store');
+    response.headers.set('Cache-Control', PRIVATE_NO_STORE);
   }
   return response;
 }

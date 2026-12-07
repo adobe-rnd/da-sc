@@ -13,7 +13,7 @@ import { getSharedSchema } from '@adobe/da-sc-sdk';
 import {
   afterEach, describe, expect, it, vi,
 } from 'vitest';
-import { handleJsonSchemaRequest } from '../src/json-schema';
+import { handleJsonSchemaRequest, parseSchemaPath } from '../src/json-schema';
 
 vi.mock('@adobe/da-sc-sdk', async (importOriginal) => {
   const sdk = await importOriginal<typeof import('@adobe/da-sc-sdk')>();
@@ -25,7 +25,7 @@ const PATHS = [
   '/schemas/shared/image/versions/1.0.0',
   '/schemas/shared/file/versions/1.0.0',
 ];
-const [LISTED] = PATHS;
+const [IMAGE_SCHEMA_PATH] = PATHS;
 const UNKNOWN = '/schemas/shared/unknown-schema/versions/1.0.0';
 
 async function run(path: string, init?: RequestInit): Promise<Response> {
@@ -53,41 +53,53 @@ describe('shared schemas from the SDK', () => {
   });
 });
 
+const MALFORMED_PATHS = [
+  '/schemas',
+  '/schemas/',
+  '/schemas/shared/',
+  `${IMAGE_SCHEMA_PATH}/`,
+  IMAGE_SCHEMA_PATH.replace('/versions/', '/Versions/'),
+  IMAGE_SCHEMA_PATH.replace('1.0.0', '1%2E0.0'),
+  IMAGE_SCHEMA_PATH.replace('/schemas/', '/schemas//'),
+  IMAGE_SCHEMA_PATH.replace('/versions/1.0.0', '/v1.0.0.json'),
+  IMAGE_SCHEMA_PATH.replace('/versions/', '/'),
+  IMAGE_SCHEMA_PATH.replace('1.0.0', 'v1.0.0'),
+  IMAGE_SCHEMA_PATH.replace('1.0.0', '1.0'),
+  IMAGE_SCHEMA_PATH.replace('1.0.0', '01.0.0'),
+  IMAGE_SCHEMA_PATH.replace('/image/', '/image/x/'),
+  '/schemas/shared/image/versions%2F1.0.0',
+  '/schemas/shared/image%2Ffile/versions/1.0.0',
+];
+
+describe('parseSchemaPath', () => {
+  it('parses name and version', () => {
+    expect(parseSchemaPath(IMAGE_SCHEMA_PATH)).toEqual({ name: 'image', version: '1.0.0' });
+  });
+
+  it.each(MALFORMED_PATHS)('rejects %s', (path) => {
+    expect(parseSchemaPath(path)).toBeUndefined();
+  });
+});
+
 describe('handleJsonSchemaRequest', () => {
-  it.each([
-    '/schemas',
-    '/schemas/',
-    '/schemas/shared/',
-    `${LISTED}/`,
-    LISTED.replace('/versions/', '/Versions/'),
-    LISTED.replace('1.0.0', '1%2E0.0'),
-    LISTED.replace('/schemas/', '/schemas//'),
-    LISTED.replace('/versions/1.0.0', '/v1.0.0.json'),
-    LISTED.replace('/versions/', '/'),
-    LISTED.replace('1.0.0', 'v1.0.0'),
-    LISTED.replace('1.0.0', '1.0'),
-    LISTED.replace('1.0.0', '01.0.0'),
-    LISTED.replace('/image/', '/image/x/'),
-    '/schemas/shared/image/versions%2F1.0.0',
-    '/schemas/shared/image%2Ffile/versions/1.0.0',
-  ])('returns a no-store 404 for malformed path %s without an SDK lookup', async (path) => {
-    const lookup = vi.mocked(getSharedSchema);
-    lookup.mockClear();
-    for (const method of ['GET', 'POST']) {
-      // eslint-disable-next-line no-await-in-loop
+  it.each(MALFORMED_PATHS.flatMap((path) => [[path, 'GET'], [path, 'POST']]))(
+    'returns a no-store 404 for malformed path %s (%s) without an SDK lookup',
+    async (path, method) => {
+      const lookup = vi.mocked(getSharedSchema);
+      lookup.mockClear();
       const response = await run(path, { method });
       expect(response.status).toBe(404);
       expect(response.headers.get('Cache-Control')).toBe('no-store');
       expect(response.headers.has('Allow')).toBe(false);
       expectBaseHeaders(response);
-    }
-    expect(lookup).not.toHaveBeenCalled();
-  });
+      expect(lookup).not.toHaveBeenCalled();
+    },
+  );
 
   it.each([
     [UNKNOWN, 'GET'],
     [UNKNOWN, 'POST'],
-    [LISTED.replace('1.0.0', '999.0.0'), 'GET'],
+    [IMAGE_SCHEMA_PATH.replace('1.0.0', '999.0.0'), 'GET'],
   ])('returns a 404 cacheable for 60 s on a lookup miss for %s (%s)', async (path, method) => {
     const response = await run(path, { method });
 
@@ -98,7 +110,7 @@ describe('handleJsonSchemaRequest', () => {
   });
 
   it('ignores query strings', async () => {
-    const response = await run(`${LISTED}?v=2&ref=other`);
+    const response = await run(`${IMAGE_SCHEMA_PATH}?v=2&ref=other`);
     expect(response.status).toBe(200);
   });
 
@@ -110,7 +122,7 @@ describe('handleJsonSchemaRequest', () => {
   });
 
   it('answers a realistic browser preflight', async () => {
-    const response = await run(LISTED, {
+    const response = await run(IMAGE_SCHEMA_PATH, {
       method: 'OPTIONS',
       headers: {
         Origin: 'https://app.example',
@@ -127,26 +139,27 @@ describe('handleJsonSchemaRequest', () => {
   });
 
   it.each(['POST', 'PUT', 'DELETE', 'PATCH', 'HEAD'])('returns no-store 405 for %s', async (method) => {
-    const response = await run(LISTED, { method });
+    const response = await run(IMAGE_SCHEMA_PATH, { method });
     expect(response.status).toBe(405);
     expect(response.headers.get('Allow')).toBe('GET, OPTIONS');
     expect(response.headers.get('Cache-Control')).toBe('no-store');
     expectBaseHeaders(response);
   });
 
-  it.each([
-    ['200', LISTED, 'GET', 200],
+  const AUTHORIZED_CASES: ReadonlyArray<readonly [string, string, string, number]> = [
+    ['200', IMAGE_SCHEMA_PATH, 'GET', 200],
     ['404 lookup miss', UNKNOWN, 'GET', 404],
     ['404 malformed path', '/schemas', 'GET', 404],
-    ['405', LISTED, 'POST', 405],
-  ])('returns private, no-store for %s when Authorization is present', async (_name, path, method, status) => {
-    for (const authorization of ['token x', 'Bearer y', '']) {
-      // eslint-disable-next-line no-await-in-loop
-      const response = await run(path, { method, headers: { Authorization: authorization } });
-      expect(response.status).toBe(status);
-      expect(response.headers.get('Cache-Control')).toBe('private, no-store');
-      expectBaseHeaders(response);
-    }
+    ['405', IMAGE_SCHEMA_PATH, 'POST', 405],
+  ];
+
+  it.each(AUTHORIZED_CASES.flatMap(([name, path, method, status]) => ['token x', 'Bearer y', ''].map(
+    (authorization) => [name, authorization, path, method, status] as const,
+  )))('returns private, no-store for %s when Authorization is "%s"', async (_name, authorization, path, method, status) => {
+    const response = await run(path, { method, headers: { Authorization: authorization } });
+    expect(response.status).toBe(status);
+    expect(response.headers.get('Cache-Control')).toBe('private, no-store');
+    expectBaseHeaders(response);
   });
 });
 
@@ -179,7 +192,7 @@ describe('schema failure logging', () => {
       throw new Error('private SDK details');
     });
 
-    const response = await run(`${LISTED}?secret=query-value`, {
+    const response = await run(`${IMAGE_SCHEMA_PATH}?secret=query-value`, {
       headers: auth === undefined ? {} : { Authorization: auth },
     });
 
@@ -191,7 +204,7 @@ describe('schema failure logging', () => {
       status: 500,
       event: 'schema_error',
       method: 'GET',
-      path: LISTED,
+      path: IMAGE_SCHEMA_PATH,
       error: 'private SDK details',
     }]]);
   });
@@ -208,7 +221,7 @@ describe('schema failure logging', () => {
     };
     vi.mocked(getSharedSchema).mockReturnValueOnce({ ...lookup, schema });
 
-    const response = await run(LISTED);
+    const response = await run(IMAGE_SCHEMA_PATH);
 
     expect(response.status).toBe(500);
     expect(await response.text()).toBe('Internal Server Error');
@@ -216,17 +229,17 @@ describe('schema failure logging', () => {
       status: 500,
       event: 'schema_error',
       method: 'GET',
-      path: LISTED,
+      path: IMAGE_SCHEMA_PATH,
       error: 'private serialization details',
     }]]);
   });
 
   it.each([
     ['/schemas', 'GET', 404],
-    [LISTED.replace('1.0.0', 'v1.0.0'), 'GET', 404],
-    [LISTED, 'POST', 405],
+    [IMAGE_SCHEMA_PATH.replace('1.0.0', 'v1.0.0'), 'GET', 404],
+    [IMAGE_SCHEMA_PATH, 'POST', 405],
     [UNKNOWN, 'OPTIONS', 204],
-    [LISTED, 'GET', 200],
+    [IMAGE_SCHEMA_PATH, 'GET', 200],
   ])('does not log %s %s (status %i)', async (path, method, status) => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
