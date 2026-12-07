@@ -23,7 +23,6 @@ export type Ctx = {
   site: string;
   edsDomainUrl: string;
   contentPath: string;
-  contentRoute?: ContentRoute;
 };
 
 export function getContentRoute(pathname: string): ContentRoute | undefined {
@@ -56,7 +55,6 @@ export function getCtx(url: string, contentRoute?: ContentRoute): Ctx {
       site,
       edsDomainUrl: `https://main--${site}--${org}.aem.${getTld(tier)}`,
       contentPath: path,
-      contentRoute,
     };
   }
   // Keep legacy parsing for requests outside the EDS caching contract.

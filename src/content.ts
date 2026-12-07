@@ -32,12 +32,12 @@ function getAuthorizationToken(request: Request): string | undefined {
  * Legacy Cache-Control when EDS caching is disabled or out of scope. EDS's value is forwarded only
  * for `200` and `404`; token requests are never cacheable by shared caches.
  */
-function getLegacyCacheControl(edsResp: Response, tokenAuth: string | undefined): string {
+function getLegacyCacheControl(edsResponse: Response, tokenAuth: string | undefined): string {
   if (tokenAuth) {
     return PRIVATE_NO_STORE;
   }
-  if (edsResp.status === 200 || edsResp.status === 404) {
-    return edsResp.headers.get('Cache-Control') ?? NO_STORE;
+  if (edsResponse.status === 200 || edsResponse.status === 404) {
+    return edsResponse.headers.get('Cache-Control') ?? NO_STORE;
   }
   return NO_STORE;
 }
@@ -52,11 +52,11 @@ function isRedirect(status: number): boolean {
   return status >= 300 && status < 400 && status !== 304;
 }
 
-function getRedirectLocation(edsResp: Response): string | undefined {
-  if (!isRedirect(edsResp.status)) {
+function getRedirectLocation(edsResponse: Response): string | undefined {
+  if (!isRedirect(edsResponse.status)) {
     return undefined;
   }
-  return edsResp.headers.get('Location') ?? undefined;
+  return edsResponse.headers.get('Location') ?? undefined;
 }
 
 function setExposedHeaders(headers: Headers, extra: string[] = []): void {
@@ -93,31 +93,31 @@ function logFailure(status: number, details: Record<string, unknown>): void {
 
 /** Relays an EDS redirect or null-body status (`204`, `205`, `304`) without a body. */
 async function getBodylessResponse(
-  edsResp: Response,
+  edsResponse: Response,
   responseHeaders: Headers,
   edsContentUrl: string,
   requestUrl: URL,
   route: ContentRoute,
 ): Promise<Response> {
-  const { status } = edsResp;
+  const { status } = edsResponse;
   setExposedHeaders(responseHeaders, ['X-Error']);
-  const location = getRedirectLocation(edsResp);
+  const location = getRedirectLocation(edsResponse);
   if (location) {
     responseHeaders.set('Location', mapEdsLocation(location, edsContentUrl, requestUrl, route, status));
   }
-  await edsResp.body?.cancel();
+  await edsResponse.body?.cancel();
   return new Response(null, { status, headers: responseHeaders });
 }
 
 async function getEdsErrorResponse(
-  edsResp: Response,
+  edsResponse: Response,
   responseHeaders: Headers,
   edsContentUrl: string,
   tokenAuth: string | undefined,
 ): Promise<Response> {
-  const { status } = edsResp;
-  const xError = edsResp.headers.get('X-Error');
-  const upstreamText = await edsResp.text();
+  const { status } = edsResponse;
+  const xError = edsResponse.headers.get('X-Error');
+  const upstreamText = await edsResponse.text();
   const returnedError = status === 404 ? '404 Not Found' : upstreamText;
   logFailure(status, {
     event: 'eds_error',
@@ -196,9 +196,9 @@ export async function handleContentRequest(request: Request, env: CacheEnv): Pro
     const edsRequest: EdsRequest | undefined = contentRoute
       ? { route: contentRoute, ...getEdsCacheRequest(request.headers, tokenAuth, env) }
       : undefined;
-    let edsResp: Response;
+    let edsResponse: Response;
     try {
-      edsResp = await fetch(edsContentUrl, getFetchInit(edsRequest, tokenAuth));
+      edsResponse = await fetch(edsContentUrl, getFetchInit(edsRequest, tokenAuth));
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
       logFailure(502, { event: 'fetch_error', edsUrl: edsContentUrl, error: message });
@@ -211,12 +211,12 @@ export async function handleContentRequest(request: Request, env: CacheEnv): Pro
       return new Response(JSON.stringify({ error: message }), { status: 502, headers });
     }
     const responseHeaders = new Headers(corsHeaders);
-    const { status } = edsResp;
+    const { status } = edsResponse;
     if (edsRequest) {
-      copyEdsCacheHeaders(edsResp, responseHeaders, edsRequest.pushTtlLimit);
+      copyEdsCacheHeaders(edsResponse, responseHeaders, edsRequest.pushTtlLimit);
       if (isRedirect(status) || NULL_BODY_STATUSES.has(status)) {
         return getBodylessResponse(
-          edsResp,
+          edsResponse,
           responseHeaders,
           edsContentUrl,
           requestUrl,
@@ -224,14 +224,14 @@ export async function handleContentRequest(request: Request, env: CacheEnv): Pro
         );
       }
     } else {
-      responseHeaders.set('Cache-Control', getLegacyCacheControl(edsResp, tokenAuth));
+      responseHeaders.set('Cache-Control', getLegacyCacheControl(edsResponse, tokenAuth));
     }
     responseHeaders.set('Content-Type', JSON_CONTENT_TYPE);
-    if (!edsResp.ok) {
-      return getEdsErrorResponse(edsResp, responseHeaders, edsContentUrl, tokenAuth);
+    if (!edsResponse.ok) {
+      return getEdsErrorResponse(edsResponse, responseHeaders, edsContentUrl, tokenAuth);
     }
 
-    const html = await edsResp.text();
+    const html = await edsResponse.text();
     const conversion = convertHtmlToJson({ html });
     if ('error' in conversion) {
       logFailure(500, { event: 'conversion_error', edsUrl: edsContentUrl, error: conversion.error });
