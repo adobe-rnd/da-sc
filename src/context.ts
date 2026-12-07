@@ -44,9 +44,9 @@ function getTld(tier: string): string {
   return 'live';
 }
 
-export function getCtx(url: string, useEdsCaching = true): Ctx {
+/** `contentRoute` is the parsed route for EDS caching; without it, the legacy parsing applies. */
+export function getCtx(url: string, contentRoute?: ContentRoute): Ctx {
   const urlObj = new URL(url);
-  const contentRoute = useEdsCaching ? getContentRoute(urlObj.pathname) : undefined;
   if (contentRoute) {
     const {
       tier, org, site, path,

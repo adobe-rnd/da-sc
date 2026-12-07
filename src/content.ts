@@ -10,9 +10,9 @@
  * governing permissions and limitations under the License.
  */
 import { convertHtmlToJson } from '@adobe/da-sc-sdk';
-import { getContentRoute, getCtx } from './context.js';
+import { getContentRoute, getCtx, type ContentRoute } from './context.js';
 import {
-  copyEdsCacheHeaders, getEdsCacheRequest, mapEdsLocation, type CacheEnv,
+  copyEdsCacheHeaders, getEdsCacheRequest, mapEdsLocation, type CacheEnv, type EdsCacheRequest,
 } from './eds-cache.js';
 import {
   CORS_ALLOW_HEADERS, CORS_ALLOW_METHODS, NO_STORE, PRIVATE_NO_STORE,
@@ -43,6 +43,40 @@ function getLegacyCacheControl(edsResp: Response, tokenAuth: string | undefined)
 }
 
 const MAX_LOGGED_BODY_LENGTH = 200;
+const JSON_CONTENT_TYPE = 'application/json; charset=utf-8';
+const CORS_MAX_AGE_SECONDS = '86400';
+const NULL_BODY_STATUSES = new Set([204, 205, 304]);
+
+type EdsRequest = EdsCacheRequest & { route: ContentRoute };
+
+function isRedirect(status: number): boolean {
+  return status >= 300 && status < 400 && status !== 304;
+}
+
+function getRedirectLocation(edsResp: Response): string | undefined {
+  if (!isRedirect(edsResp.status)) {
+    return undefined;
+  }
+  return edsResp.headers.get('Location') ?? undefined;
+}
+
+function setExposedHeaders(headers: Headers, extra: string[] = []): void {
+  headers.set('Access-Control-Expose-Headers', ['Cache-Control', ...extra].join(', '));
+}
+
+function getFetchInit(
+  edsRequest: EdsRequest | undefined,
+  tokenAuth: string | undefined,
+): RequestInit {
+  const init: RequestInit = { cf: { scrapeShield: false } };
+  if (edsRequest) {
+    init.redirect = 'manual';
+    init.headers = edsRequest.headers;
+  } else if (tokenAuth) {
+    init.headers = { Authorization: tokenAuth };
+  }
+  return init;
+}
 
 /**
  * Emits a structured log entry for Workers Logs. 5xx are logged as errors, everything else as
@@ -58,10 +92,69 @@ function logFailure(status: number, details: Record<string, unknown>): void {
   }
 }
 
-export async function handleContentRequest(
-  request: Request,
-  env: CacheEnv = {},
+/** Relays an EDS redirect or null-body status (`204`, `205`, `304`) without a body. */
+async function getBodylessResponse(
+  edsResp: Response,
+  responseHeaders: Headers,
+  edsContentUrl: string,
+  requestUrl: URL,
+  route: ContentRoute,
 ): Promise<Response> {
+  const { status } = edsResp;
+  setExposedHeaders(responseHeaders, ['X-Error']);
+  const location = getRedirectLocation(edsResp);
+  if (location) {
+    responseHeaders.set('Location', mapEdsLocation(location, edsContentUrl, requestUrl, route, status));
+  }
+  await edsResp.body?.cancel();
+  return new Response(null, { status, headers: responseHeaders });
+}
+
+async function getEdsErrorResponse(
+  edsResp: Response,
+  responseHeaders: Headers,
+  edsContentUrl: string,
+  tokenAuth: string | undefined,
+): Promise<Response> {
+  const { status } = edsResp;
+  const xError = edsResp.headers.get('X-Error');
+  const upstreamText = await edsResp.text();
+  const returnedError = status === 404 ? '404 Not Found' : upstreamText;
+  logFailure(status, {
+    event: 'eds_error',
+    edsUrl: edsContentUrl,
+    xError,
+    authenticated: Boolean(tokenAuth),
+    ...(status === 404 ? {} : { body: upstreamText.slice(0, MAX_LOGGED_BODY_LENGTH) }),
+  });
+  setExposedHeaders(responseHeaders, ['X-Error']);
+  if (xError) {
+    responseHeaders.set('X-Error', xError);
+  }
+  return new Response(JSON.stringify({ error: returnedError }), {
+    status,
+    headers: responseHeaders,
+  });
+}
+
+/** Returns the JSON with a strong `ETag`, or `304` when `If-None-Match` matches it. */
+async function getEtagResponse(
+  request: Request,
+  json: string,
+  responseHeaders: Headers,
+): Promise<Response> {
+  const bytes = new TextEncoder().encode(json);
+  const etag = await getJsonEtag(bytes);
+  responseHeaders.set('ETag', etag);
+  setExposedHeaders(responseHeaders, ['ETag']);
+  if (matchesJsonEtag(request.headers.get('If-None-Match'), etag)) {
+    responseHeaders.delete('Content-Type');
+    return new Response(null, { status: 304, headers: responseHeaders });
+  }
+  return new Response(bytes, { status: 200, headers: responseHeaders });
+}
+
+export async function handleContentRequest(request: Request, env: CacheEnv): Promise<Response> {
   const corsHeaders = {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': CORS_ALLOW_METHODS,
@@ -69,22 +162,23 @@ export async function handleContentRequest(
   };
   const tokenAuth = getAuthorizationToken(request);
   const ownErrorCacheControl = tokenAuth ? PRIVATE_NO_STORE : NO_STORE;
-  const enabled = env.ENABLE_EDS_AUTH_CACHE_AND_PUSH_INVALIDATION;
+  const edsCachingFlag = env.ENABLE_EDS_AUTH_CACHE_AND_PUSH_INVALIDATION;
   // Wrangler vars can be booleans; dashboard text vars can be strings.
-  const useEdsCaching = enabled === true || enabled === 'true';
+  const useEdsCaching = edsCachingFlag === true || edsCachingFlag === 'true';
   try {
     const requestUrl = new URL(request.url);
     if (requestUrl.pathname === '/favicon.ico') {
       return new Response('', { status: 404 });
     }
-    if (useEdsCaching && getContentRoute(requestUrl.pathname)) {
+    const contentRoute = useEdsCaching ? getContentRoute(requestUrl.pathname) : undefined;
+    if (contentRoute) {
       corsHeaders['Access-Control-Allow-Headers'] += ', If-None-Match';
     }
 
     if (request.method === 'OPTIONS') {
       return new Response(null, {
         status: 204,
-        headers: corsHeaders,
+        headers: { ...corsHeaders, 'Access-Control-Max-Age': CORS_MAX_AGE_SECONDS },
       });
     }
 
@@ -93,72 +187,49 @@ export async function handleContentRequest(
         status: 405,
         headers: {
           ...corsHeaders,
-          'Content-Type': 'application/json; charset=utf-8',
+          'Content-Type': JSON_CONTENT_TYPE,
           'Cache-Control': ownErrorCacheControl,
         },
       });
     }
-    const ctx = getCtx(request.url, useEdsCaching);
+    const ctx = getCtx(request.url, contentRoute);
     const edsContentUrl = `${ctx.edsDomainUrl}/${ctx.contentPath}`;
-    const { contentRoute } = ctx;
-    const edsCache = contentRoute && getEdsCacheRequest(request.headers, tokenAuth, env);
+    const edsRequest: EdsRequest | undefined = contentRoute
+      ? { route: contentRoute, ...getEdsCacheRequest(request.headers, tokenAuth, env) }
+      : undefined;
     let edsResp: Response;
     try {
-      edsResp = await fetch(edsContentUrl, {
-        cf: { scrapeShield: false },
-        ...(edsCache ? { redirect: 'manual', headers: edsCache.headers } : {}),
-        ...(!edsCache && tokenAuth ? { headers: { Authorization: tokenAuth } } : {}),
-      });
+      edsResp = await fetch(edsContentUrl, getFetchInit(edsRequest, tokenAuth));
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
       logFailure(502, { event: 'fetch_error', edsUrl: edsContentUrl, error: message });
-      return new Response(JSON.stringify({ error: message }), {
-        status: 502,
-        headers: {
-          ...corsHeaders,
-          'Access-Control-Expose-Headers': 'Cache-Control',
-          'Content-Type': 'application/json; charset=utf-8',
-          'Cache-Control': ownErrorCacheControl,
-        },
+      const headers = new Headers({
+        ...corsHeaders,
+        'Content-Type': JSON_CONTENT_TYPE,
+        'Cache-Control': ownErrorCacheControl,
       });
+      setExposedHeaders(headers);
+      return new Response(JSON.stringify({ error: message }), { status: 502, headers });
     }
     const responseHeaders = new Headers(corsHeaders);
     const { status } = edsResp;
-    if (contentRoute && edsCache) {
-      copyEdsCacheHeaders(edsResp, responseHeaders, edsCache.pushTtlLimit);
-      const redirect = status >= 300 && status < 400 && status !== 304;
-      if (redirect || status === 204 || status === 205 || status === 304) {
-        responseHeaders.set('Access-Control-Expose-Headers', 'X-Error, Cache-Control');
-        const location = redirect && edsResp.headers.get('Location');
-        if (location) {
-          responseHeaders.set('Location', mapEdsLocation(location, edsContentUrl, requestUrl, contentRoute, status));
-        }
-        await edsResp.body?.cancel();
-        return new Response(null, { status, headers: responseHeaders });
+    if (edsRequest) {
+      copyEdsCacheHeaders(edsResp, responseHeaders, edsRequest.pushTtlLimit);
+      if (isRedirect(status) || NULL_BODY_STATUSES.has(status)) {
+        return getBodylessResponse(
+          edsResp,
+          responseHeaders,
+          edsContentUrl,
+          requestUrl,
+          edsRequest.route,
+        );
       }
     } else {
       responseHeaders.set('Cache-Control', getLegacyCacheControl(edsResp, tokenAuth));
     }
-    responseHeaders.set('Content-Type', 'application/json; charset=utf-8');
+    responseHeaders.set('Content-Type', JSON_CONTENT_TYPE);
     if (!edsResp.ok) {
-      const xError = edsResp.headers.get('x-error') ?? edsResp.headers.get('X-Error');
-      const upstreamText = await edsResp.text();
-      const returnedError = status === 404 ? '404 Not Found' : upstreamText;
-      logFailure(status, {
-        event: 'eds_error',
-        edsUrl: edsContentUrl,
-        xError,
-        authenticated: Boolean(tokenAuth),
-        ...(status === 404 ? {} : { body: upstreamText.slice(0, MAX_LOGGED_BODY_LENGTH) }),
-      });
-      responseHeaders.set('Access-Control-Expose-Headers', 'X-Error, Cache-Control');
-      if (xError) {
-        responseHeaders.set('X-Error', xError);
-      }
-      return new Response(JSON.stringify({ error: returnedError }), {
-        status,
-        headers: responseHeaders,
-      });
+      return getEdsErrorResponse(edsResp, responseHeaders, edsContentUrl, tokenAuth);
     }
 
     const html = await edsResp.text();
@@ -174,19 +245,11 @@ export async function handleContentRequest(
       });
     }
     const json = JSON.stringify(conversion.json, null, 2);
-    responseHeaders.set('Access-Control-Expose-Headers', 'Cache-Control');
-    if (contentRoute && status === 200) {
-      const bytes = new TextEncoder().encode(json);
-      const etag = await getJsonEtag(bytes);
-      responseHeaders.set('ETag', etag);
-      responseHeaders.set('Access-Control-Expose-Headers', 'Cache-Control, ETag');
-      if (matchesJsonEtag(request.headers.get('If-None-Match'), etag)) {
-        responseHeaders.delete('Content-Type');
-        return new Response(null, { status: 304, headers: responseHeaders });
-      }
-      return new Response(bytes, { status, headers: responseHeaders });
+    if (edsRequest && status === 200) {
+      return getEtagResponse(request, json, responseHeaders);
     }
-    return new Response(json, { status: contentRoute ? status : 200, headers: responseHeaders });
+    setExposedHeaders(responseHeaders);
+    return new Response(json, { status: edsRequest ? status : 200, headers: responseHeaders });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
     logFailure(500, { event: 'unhandled_error', path: new URL(request.url).pathname, error: message });
@@ -194,7 +257,7 @@ export async function handleContentRequest(
       status: 500,
       headers: {
         'Access-Control-Allow-Origin': '*',
-        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Type': JSON_CONTENT_TYPE,
         'Cache-Control': ownErrorCacheControl,
       },
     });

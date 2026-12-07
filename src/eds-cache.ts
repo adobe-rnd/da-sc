@@ -28,7 +28,7 @@ export type CacheEnv = {
   EDS_PUSH_INVALIDATION_CDN_TTL_SECONDS?: number | string;
 };
 
-type EdsCacheRequest = {
+export type EdsCacheRequest = {
   headers: Record<string, string>;
   pushTtlLimit: number | undefined;
 };

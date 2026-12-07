@@ -392,6 +392,7 @@ describe('da-sc worker', () => {
     });
     const preflight = await runRequest(url, { method: 'OPTIONS' }, env);
     expect(preflight.headers.get('Access-Control-Allow-Headers')).toBe('Content-Type, Authorization');
+    expect(preflight.headers.get('Access-Control-Max-Age')).toBe('86400');
   });
 
   describe('EDS-aligned caching', () => {

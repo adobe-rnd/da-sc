@@ -10,7 +10,11 @@
  * governing permissions and limitations under the License.
  */
 import { describe, expect, it } from 'vitest';
-import { getCtx } from '../src/context';
+import { getContentRoute, getCtx as getCtxForRoute } from '../src/context';
+
+function getCtx(url: string): ReturnType<typeof getCtxForRoute> {
+  return getCtxForRoute(url, getContentRoute(new URL(url).pathname));
+}
 
 describe('getCtx', () => {
   it('maps preview tier to .page domain', () => {
