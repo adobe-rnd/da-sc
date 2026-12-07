@@ -16,6 +16,8 @@ import {
 
 const IMMUTABLE_CACHE_CONTROL = 'public, max-age=31536000, immutable';
 const NOT_FOUND_CACHE_CONTROL = 'public, max-age=60';
+/** The methods that the schema resource supports, for the `Allow` header. */
+const SCHEMA_ALLOW_METHODS = 'GET, OPTIONS';
 const SCHEMA_NAME_PATTERN = '[a-z][a-z0-9]*(?:-[a-z0-9]+)*';
 const SEMVER_NUMBER_PATTERN = '(?:0|[1-9][0-9]*)';
 const SEMVER_PATTERN = `${SEMVER_NUMBER_PATTERN}\\.${SEMVER_NUMBER_PATTERN}\\.${SEMVER_NUMBER_PATTERN}`;
@@ -34,7 +36,10 @@ export function isJsonSchemaPath(pathname: string): boolean {
   return pathname === '/schemas' || pathname.startsWith('/schemas/');
 }
 
-/** Parses `/schemas/shared/{name}/versions/{major}.{minor}.{patch}`, else `undefined`. */
+/**
+ * Gets the name and the version of a shared schema from a request path.
+ * @returns The schema ID, or `undefined` for a path that is not a shared schema path.
+ */
 export function parseSchemaPath(pathname: string): SchemaId | undefined {
   const match = SCHEMA_PATH.exec(pathname);
   if (!match) {
@@ -80,7 +85,7 @@ function getSchemaResponse(request: Request): Response {
 
   if (request.method !== 'GET') {
     return textResponse(405, 'Method Not Allowed', {
-      Allow: CORS_ALLOW_METHODS,
+      Allow: SCHEMA_ALLOW_METHODS,
       'Cache-Control': NO_STORE,
     });
   }
