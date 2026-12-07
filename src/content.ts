@@ -44,7 +44,6 @@ function getLegacyCacheControl(edsResp: Response, tokenAuth: string | undefined)
 
 const MAX_LOGGED_BODY_LENGTH = 200;
 const JSON_CONTENT_TYPE = 'application/json; charset=utf-8';
-const CORS_MAX_AGE_SECONDS = '86400';
 const NULL_BODY_STATUSES = new Set([204, 205, 304]);
 
 type EdsRequest = EdsCacheRequest & { route: ContentRoute };
@@ -178,7 +177,7 @@ export async function handleContentRequest(request: Request, env: CacheEnv): Pro
     if (request.method === 'OPTIONS') {
       return new Response(null, {
         status: 204,
-        headers: { ...corsHeaders, 'Access-Control-Max-Age': CORS_MAX_AGE_SECONDS },
+        headers: corsHeaders,
       });
     }
 
