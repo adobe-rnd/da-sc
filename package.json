@@ -1,6 +1,6 @@
 {
   "name": "da-sc",
-  "version": "1.5.2",
+  "version": "1.6.0",
   "description": "Transform Edge Delivery Services HTML into a structured JSON representation.",
   "main": "src/index.js",
   "type": "module",

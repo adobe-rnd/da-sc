@@ -1,3 +1,10 @@
+# [1.6.0](https://github.com/adobe-rnd/da-sc/compare/v1.5.2...v1.6.0) (2026-12-08)
+
+
+### Features
+
+* serve shared JSON Schemas from da-sc-sdk ([#26](https://github.com/adobe-rnd/da-sc/issues/26)) ([54a4b45](https://github.com/adobe-rnd/da-sc/commit/54a4b45c2029af7b51cb09309aa4256bc7712f2b))
+
 ## [1.5.2](https://github.com/adobe-rnd/da-sc/compare/v1.5.1...v1.5.2) (2026-12-02)
 
 
